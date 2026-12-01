@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAudio } from '../context/AudioContext';
+import { useAuth } from '../context/AuthContext';
+import { supabase } from '../lib/supabase';
 
 // Sprites do jogo
 import bgDayImgSrc from '../assets/sprites/background-day.png';
@@ -101,6 +103,7 @@ export default function Game() {
 
   const navigate = useNavigate();
   const { isMuted } = useAudio();
+  const { user, profile } = useAuth();
 
   const [isFadingIn, setIsFadingIn] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
@@ -111,11 +114,9 @@ export default function Game() {
 
   const [finalScore, setFinalScore] = useState(0);
 
-  // Recuperar configurações selecionadas no Home.jsx
-  const selectedTheme = localStorage.getItem('flappyTheme') || 'dia';
-
-  const selectedDifficulty =
-    localStorage.getItem('flappyDifficulty') || 'medio';
+  // Preferências sincronizadas com o perfil do usuário no Supabase.
+  const selectedTheme = profile?.theme || 'dia';
+  const selectedDifficulty = profile?.difficulty || 'medio';
 
   const currentDifficulty =
     difficultySettings[selectedDifficulty] || difficultySettings.medio;
@@ -235,33 +236,21 @@ export default function Game() {
 
     const score = { current: 0 };
 
-    // SALVAR PONTUAÇÃO NO RANKING
-    const saveScore = () => {
+    // SALVAR PONTUAÇÃO NO SUPABASE
+    const saveScore = async () => {
       if (scoreSaved) return;
 
       scoreSaved = true;
 
-      try {
-        const savedScores = JSON.parse(
-          localStorage.getItem('ranking') || '[]'
-        );
+      const { error } = await supabase
+        .from('scores')
+        .insert({
+          user_id: user.id,
+          score: score.current
+        });
 
-        const newScore = {
-          id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-          name: 'Você',
-          score: score.current,
-          isNew: true
-        };
-
-        savedScores.push(newScore);
-
-        localStorage.setItem(
-          'ranking',
-          JSON.stringify(savedScores)
-        );
-
-      } catch (error) {
-        console.error('Erro ao salvar pontuação:', error);
+      if (error) {
+        console.error('Erro ao salvar pontuação no Supabase:', error);
       }
     };
 
@@ -779,7 +768,9 @@ export default function Game() {
 
       audioInstancesRef.current = [];
     };
-  }, [navigate, currentDifficulty, selectedTheme]);
+  // isMuted é atualizado pelo efeito abaixo para não reiniciar o núcleo do jogo.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigate, currentDifficulty, selectedTheme, user.id]);
 
   // ATUALIZAÇÃO DO ÁUDIO
   // Alterar o volume não reinicia o núcleo do jogo
