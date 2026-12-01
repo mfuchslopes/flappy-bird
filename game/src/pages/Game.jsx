@@ -38,7 +38,7 @@ import number9Src from '../assets/sprites/numbers/9.png';
 import bronzeMedal from '../assets/sprites/medals/bronze-medal.png';
 import silverMedal from '../assets/sprites/medals/silver-medal.png';
 import goldMedal from '../assets/sprites/medals/gold-medal.png';
-import hundredPointsMedal from '../assets/sprites/medals/100-points-medal.png';
+import whiteMedal from '../assets/sprites/medals/100-points-medal.png';
 
 // Lista dos sprites dos números
 const numberSprites = [
@@ -113,6 +113,7 @@ export default function Game() {
   const [showGameOverUI, setShowGameOverUI] = useState(false);
 
   const [finalScore, setFinalScore] = useState(0);
+  const [finalRank, setFinalRank] = useState(null);
 
   // Preferências sincronizadas com o perfil do usuário no Supabase.
   const selectedTheme = profile?.theme || 'dia';
@@ -121,21 +122,12 @@ export default function Game() {
   const currentDifficulty =
     difficultySettings[selectedDifficulty] || difficultySettings.medio;
 
-  // Selecionar medalha de acordo com a pontuação
+  // Selecionar a medalha conforme a posição desta partida no ranking global.
   const getMedal = () => {
-    if (finalScore >= 100) {
-      return hundredPointsMedal;
-    }
-
-    if (finalScore >= 50) {
-      return goldMedal;
-    }
-
-    if (finalScore >= 20) {
-      return silverMedal;
-    }
-
-    return bronzeMedal;
+    if (finalRank === 1) return goldMedal;
+    if (finalRank === 2) return silverMedal;
+    if (finalRank === 3) return bronzeMedal;
+    return whiteMedal;
   };
 
   // Transição de entrada
@@ -160,6 +152,7 @@ export default function Game() {
     let gameOverTriggered = false;
     let groundHitTriggered = false;
     let scoreSaved = false;
+    let scoreSavePromise = null;
 
     // Carregamento do background conforme o tema
     const bgImg = new Image();
@@ -236,22 +229,87 @@ export default function Game() {
 
     const score = { current: 0 };
 
-    // SALVAR PONTUAÇÃO NO SUPABASE
-    const saveScore = async () => {
-      if (scoreSaved) return;
+    // Localizar a posição de uma partida no ranking global.
+    // A consulta é paginada para não depender do limite padrão de linhas do Supabase.
+    const getGlobalScorePosition = async (scoreId) => {
+      const pageSize = 500;
+      let offset = 0;
+
+      while (true) {
+        const { data, error } = await supabase
+          .from('scores')
+          .select('id')
+          .order('score', { ascending: false })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) {
+          console.error('Erro ao consultar a posição no ranking global:', error);
+          return null;
+        }
+
+        const positionInPage = (data || []).findIndex((item) => item.id === scoreId);
+
+        if (positionInPage !== -1) {
+          return offset + positionInPage + 1;
+        }
+
+        if (!data || data.length < pageSize) {
+          return null;
+        }
+
+        offset += pageSize;
+      }
+    };
+
+    // Salvar a pontuação e descobrir sua posição no ranking global.
+    // A mesma Promise é reutilizada caso o fim da partida seja detectado mais de uma vez.
+    const saveScore = () => {
+      if (scoreSavePromise) return scoreSavePromise;
+      if (scoreSaved) return Promise.resolve(null);
 
       scoreSaved = true;
 
-      const { error } = await supabase
-        .from('scores')
-        .insert({
-          user_id: user.id,
-          score: score.current
-        });
+      scoreSavePromise = (async () => {
+        const { data: savedScore, error } = await supabase
+          .from('scores')
+          .insert({
+            user_id: user.id,
+            score: score.current
+          })
+          .select('id')
+          .single();
 
-      if (error) {
-        console.error('Erro ao salvar pontuação no Supabase:', error);
-      }
+        if (error) {
+          console.error('Erro ao salvar pontuação no Supabase:', error);
+          setFinalRank(null);
+          return null;
+        }
+
+        const position = await getGlobalScorePosition(savedScore.id);
+        setFinalRank(position);
+        return position;
+      })();
+
+      return scoreSavePromise;
+    };
+
+    // Só exibe o painel depois de salvar a partida e calcular a posição global,
+    // para que a medalha já corresponda ao lugar correto.
+    const showGameOverPanel = () => {
+      saveScore()
+        .catch((error) => {
+          console.error('Não foi possível calcular a posição no ranking:', error);
+          setFinalRank(null);
+        })
+        .finally(() => {
+          setShowPanel(true);
+
+          setTimeout(() => {
+            setShowGameOverUI(true);
+          }, 500);
+        });
     };
 
     const gameState = {
@@ -342,13 +400,7 @@ export default function Game() {
             if (!groundHitTriggered) {
               groundHitTriggered = true;
 
-              saveScore();
-
-              setShowPanel(true);
-
-              setTimeout(() => {
-                setShowGameOverUI(true);
-              }, 500);
+              showGameOverPanel();
             }
           }
 
@@ -371,13 +423,7 @@ export default function Game() {
             if (!groundHitTriggered) {
               groundHitTriggered = true;
 
-              saveScore();
-
-              setShowPanel(true);
-
-              setTimeout(() => {
-                setShowGameOverUI(true);
-              }, 500);
+              showGameOverPanel();
             }
           }
         }
@@ -667,8 +713,10 @@ export default function Game() {
 
       score.current = 0;
       scoreSaved = false;
+      scoreSavePromise = null;
 
       setFinalScore(0);
+      setFinalRank(null);
 
       bird.speed = 0;
       bird.y = 180;

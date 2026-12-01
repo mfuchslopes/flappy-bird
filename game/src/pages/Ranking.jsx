@@ -31,7 +31,8 @@ export default function Ranking() {
     ? bgNight
     : bgDay;
 
-  // Buscar somente as pontuações pertencentes à conta autenticada.
+  // Buscar as pontuações de todas as contas autenticadas.
+  // A paginação permite carregar também rankings com mais de 1.000 partidas.
   useEffect(() => {
     let isMounted = true;
 
@@ -39,36 +40,61 @@ export default function Ranking() {
       setIsLoading(true);
       setLoadError('');
 
-      const { data, error } = await supabase
-        .from('scores')
-        .select('id, score, is_new, created_at')
-        .eq('user_id', user.id)
-        .order('score', { ascending: false })
-        .order('created_at', { ascending: false });
+      const pageSize = 500;
+      let offset = 0;
+      const allScores = [];
+      let hasError = false;
+
+      while (true) {
+        const { data, error } = await supabase
+          .from('scores')
+          .select('id, user_id, score, is_new, created_at')
+          .order('score', { ascending: false })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+
+        if (error) {
+          console.error('Erro ao carregar ranking:', error);
+          hasError = true;
+          break;
+        }
+
+        allScores.push(...(data || []));
+
+        if (!data || data.length < pageSize) {
+          break;
+        }
+
+        offset += pageSize;
+      }
 
       if (!isMounted) return;
 
-      if (error) {
-        console.error('Erro ao carregar ranking:', error);
-        setLoadError('Não foi possível carregar o ranking. Verifique a conexão.');
+      if (hasError) {
+        setLoadError('Não foi possível carregar o ranking. Verifique a conexão e as permissões do Supabase.');
         setScores([]);
         setIsLoading(false);
         return;
       }
 
-      const formattedScores = (data || []).map((item) => ({
+      const formattedScores = allScores.map((item) => ({
         id: item.id,
-        name: 'Você',
+        userId: item.user_id,
+        name: item.user_id === user.id
+          ? 'Você'
+          : `Jogador #${item.user_id.slice(0, 8).toUpperCase()}`,
         score: item.score,
-        isNew: item.is_new
+        // A indicação NEW é privada: só aparece para o dono da pontuação.
+        isNew: item.user_id === user.id && item.is_new
       }));
 
       setScores(formattedScores);
       setIsLoading(false);
 
-      // A marcação NEW aparece nesta visita e é removida no banco para a próxima.
-      const unseenIds = (data || [])
-        .filter((item) => item.is_new)
+      // Remover NEW somente das partidas novas do usuário atual.
+      const unseenIds = allScores
+        .filter((item) => item.user_id === user.id && item.is_new)
         .map((item) => item.id);
 
       if (unseenIds.length > 0) {
@@ -91,9 +117,10 @@ export default function Ranking() {
     };
   }, [user.id]);
 
-  // Calcular recorde pessoal.
-  const bestScore = scores.length > 0
-    ? Math.max(...scores.map((item) => Number(item.score) || 0))
+  // O recorde continua sendo calculado apenas com as partidas do usuário atual.
+  const personalScores = scores.filter((item) => item.userId === user.id);
+  const bestScore = personalScores.length > 0
+    ? Math.max(...personalScores.map((item) => Number(item.score) || 0))
     : 0;
 
   // Som dos botões.
