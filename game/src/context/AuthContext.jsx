@@ -16,15 +16,18 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [guestPreferences, setGuestPreferences] = useState({ theme: 'dia', difficulty: 'medio' });
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [profileUserId, setProfileUserId] = useState(null);
+  const [pendingScore, setPendingScore] = useState(null);
+  const [pendingScoreStatus, setPendingScoreStatus] = useState('');
+  const [pendingScoreAttempt, setPendingScoreAttempt] = useState(0);
   const profileLoading = Boolean(user && profileUserId !== user.id);
+  const effectiveProfile = user ? profile : guestPreferences;
 
   // Recupera a sessão existente e acompanha login/logout.
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      return undefined;
-    }
+    if (!isSupabaseConfigured) return undefined;
 
     let isMounted = true;
 
@@ -32,7 +35,6 @@ export function AuthProvider({ children }) {
       data: { subscription }
     } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!isMounted) return;
-
       setUser(session?.user ?? null);
 
       if (!session?.user) {
@@ -45,18 +47,12 @@ export function AuthProvider({ children }) {
 
     supabase.auth.getSession().then(({ data, error }) => {
       if (!isMounted) return;
-
-      if (error) {
-        console.error('Erro ao recuperar a sessão:', error);
-      }
-
+      if (error) console.error('Erro ao recuperar a sessão:', error);
       setUser(data.session?.user ?? null);
-
       if (!data.session?.user) {
         setProfile(null);
         setProfileUserId(null);
       }
-
       setAuthLoading(false);
     });
 
@@ -66,7 +62,7 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  // Carrega as preferências vinculadas à conta autenticada.
+  // Carrega as preferências e o nome público vinculados à conta autenticada.
   useEffect(() => {
     if (authLoading || !user) return undefined;
 
@@ -75,124 +71,119 @@ export function AuthProvider({ children }) {
     async function loadProfile() {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id, theme, difficulty')
+        .select('id, display_name, theme, difficulty')
         .eq('id', user.id)
         .maybeSingle();
 
       if (!isMounted) return;
-
       if (error) {
-        console.error('Erro ao carregar as preferências:', error);
+        console.error('Erro ao carregar o perfil:', error);
         setProfile(null);
       } else {
         setProfile(data);
       }
-
       setProfileUserId(user.id);
     }
 
     loadProfile();
-
-    return () => {
-      isMounted = false;
-    };
+    return () => { isMounted = false; };
   }, [user, authLoading]);
 
-  const signIn = useCallback(async (email, password) => {
-    return supabase.auth.signInWithPassword({
-      email,
-      password
-    });
-  }, []);
+  const signIn = useCallback(async (email, password) => (
+    supabase.auth.signInWithPassword({ email, password })
+  ), []);
 
-  const signUp = useCallback(async (email, password) => {
-    return supabase.auth.signUp({
+  const signUp = useCallback(async (email, password, displayName) => (
+    supabase.auth.signUp({
       email,
       password,
       options: {
-        emailRedirectTo: window.location.origin
+        emailRedirectTo: `${window.location.origin}/login`,
+        data: { display_name: displayName }
       }
-    });
+    })
+  ), []);
+
+  const signOut = useCallback(async () => supabase.auth.signOut(), []);
+
+  // A pontuação de visitantes existe somente na memória desta aplicação.
+  const keepPendingScore = useCallback((score) => {
+    setPendingScore((currentScore) => (
+      currentScore === null ? score : Math.max(currentScore, score)
+    ));
+    setPendingScoreStatus('');
   }, []);
 
-  const signOut = useCallback(async () => {
-    return supabase.auth.signOut();
+  // Limpa somente a pontuação que acabou de ser salva.
+  // Uma pontuação mais recente nunca será apagada por uma gravação anterior.
+  const clearPendingScore = useCallback((savedScore) => {
+    setPendingScore((currentScore) => (
+      savedScore === undefined || currentScore === savedScore
+        ? null
+        : currentScore
+    ));
   }, []);
+  const retryPendingScore = useCallback(() => setPendingScoreAttempt((attempt) => attempt + 1), []);
 
   // Atualiza apenas as colunas de preferências permitidas pela aplicação.
   const updatePreferences = useCallback(async (updates) => {
-    if (!user) {
-      return { error: new Error('Nenhum usuário autenticado.') };
-    }
-
     const allowedUpdates = {};
-
     if (updates.theme === 'dia' || updates.theme === 'noite') {
       allowedUpdates.theme = updates.theme;
     }
-
     if (['facil', 'medio', 'dificil'].includes(updates.difficulty)) {
       allowedUpdates.difficulty = updates.difficulty;
     }
-
     if (Object.keys(allowedUpdates).length === 0) {
       return { error: new Error('Nenhuma preferência válida foi informada.') };
+    }
+
+    if (!user) {
+      setGuestPreferences((current) => ({ ...current, ...allowedUpdates }));
+      return { error: null };
     }
 
     const { error } = await supabase
       .from('profiles')
       .update(allowedUpdates)
-      .eq('id', user.id)
-      .select('id')
-      .single();
+      .eq('id', user.id);
 
-    if (error) {
-      return { error };
-    }
-
+    if (error) return { error };
     setProfile((currentProfile) => ({
-      ...(currentProfile ?? { id: user.id, theme: 'dia', difficulty: 'medio' }),
+      ...(currentProfile ?? { id: user.id, display_name: 'Jogador', theme: 'dia', difficulty: 'medio' }),
       ...allowedUpdates
     }));
-
     return { error: null };
   }, [user]);
 
   const value = useMemo(() => ({
     user,
-    profile,
+    profile: effectiveProfile,
     authLoading,
     profileLoading,
     profileUserId,
+    pendingScore,
+    pendingScoreStatus,
+    pendingScoreAttempt,
+    setPendingScoreStatus,
+    retryPendingScore,
+    keepPendingScore,
+    clearPendingScore,
     signIn,
     signUp,
     signOut,
     updatePreferences
   }), [
-    user,
-    profile,
-    authLoading,
-    profileLoading,
-    profileUserId,
-    signIn,
-    signUp,
-    signOut,
-    updatePreferences
+    user, effectiveProfile, authLoading, profileLoading, profileUserId,
+    pendingScore, pendingScoreStatus, pendingScoreAttempt, keepPendingScore, clearPendingScore, retryPendingScore,
+    signIn, signUp, signOut, updatePreferences
   ]);
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
   const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error('useAuth deve ser usado dentro de AuthProvider.');
-  }
-
+  if (!context) throw new Error('useAuth deve ser usado dentro de AuthProvider.');
   return context;
 }

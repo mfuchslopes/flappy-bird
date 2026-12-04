@@ -82,6 +82,11 @@ export default function Home() {
     playSound();
     setPreferencesError('');
 
+    if (!user) {
+      setPreferencesError('Entre na sua conta para salvar preferências.');
+      return;
+    }
+
     const { error } = await updatePreferences(changes);
 
     if (error) {
@@ -545,88 +550,50 @@ export default function Home() {
               )}
 
               {/* TEMA */}
-
               <div className="settings-divider">
-
-                <h2 className="settings-label mb-0">
-                  Tema:
-                </h2>
-
+                <h2 className="settings-label mb-0">Tema:</h2>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
-
-                <button
-                  onClick={() => handlePreferenceUpdate({ theme: 'dia' })}
-                  className={`settings-button h-[65px] text-[16px] ${
-                    theme === 'dia' ? 'selected' : ''
-                  }`}
-                >
-                  Dia
-                </button>
-
-                <button
-                  onClick={() => handlePreferenceUpdate({ theme: 'noite' })}
-                  className={`settings-button h-[65px] text-[16px] ${
-                    theme === 'noite' ? 'selected' : ''
-                  }`}
-                >
-                  Noite
-                </button>
-
+                <button onClick={() => handlePreferenceUpdate({ theme: 'dia' })} className={`settings-button h-[65px] text-[16px] ${theme === 'dia' ? 'selected' : ''}`}>Dia</button>
+                <button onClick={() => handlePreferenceUpdate({ theme: 'noite' })} className={`settings-button h-[65px] text-[16px] ${theme === 'noite' ? 'selected' : ''}`}>Noite</button>
               </div>
 
               {/* DIFICULDADE */}
-
               <div className="settings-divider">
-
-                <h2 className="settings-label mb-0">
-                  Dificuldade:
-                </h2>
-
+                <h2 className="settings-label mb-0">Dificuldade:</h2>
               </div>
-
               <div className="grid grid-cols-3 gap-2">
-
                 {[
                   { id: 'facil', label: 'Fácil' },
                   { id: 'medio', label: 'Médio' },
                   { id: 'dificil', label: 'Difícil' }
                 ].map((option) => (
-
                   <button
                     key={option.id}
                     onClick={() => handlePreferenceUpdate({ difficulty: option.id })}
-                    className={`settings-button h-[62px] text-[13px] ${
-                      difficulty === option.id ? 'selected' : ''
-                    }`}
+                    className={`settings-button h-[62px] text-[13px] ${difficulty === option.id ? 'selected' : ''}`}
                   >
                     {option.label}
                   </button>
-
                 ))}
-
               </div>
 
               {/* CONTA E SAIR */}
-
-              <div className="mt-5 text-center">
-                <p className="text-[10px] font-bold text-[#80502c] truncate">
-                  CONTA: {user?.email}
-                </p>
-                {accountError && (
-                  <p role="alert" className="mt-1 text-[10px] font-bold text-red-700">
-                    {accountError}
+              {user ? (
+                <div className="mt-5 text-center">
+                  <p className="text-[10px] font-bold text-[#80502c] truncate">
+                    CONTA: {profile?.display_name || user.email}
                   </p>
-                )}
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="mt-2 text-xs font-black font-mono text-[#70401f] underline cursor-pointer"
-                >
-                  SAIR DA CONTA
-                </button>
-              </div>
+                  {accountError && <p role="alert" className="mt-1 text-[10px] font-bold text-red-700">{accountError}</p>}
+                  <button type="button" onClick={() => navigate('/conta')} className="mt-2 text-xs font-black font-mono text-[#70401f] underline cursor-pointer">MINHA CONTA</button>
+                  <button type="button" onClick={handleSignOut} className="mt-2 ml-3 text-xs font-black font-mono text-[#70401f] underline cursor-pointer">SAIR DA CONTA</button>
+                </div>
+              ) : (
+                <div className="mt-5 text-center">
+                  <p className="text-xs font-bold text-[#80502c]">Você pode jogar sem conta. Entre ou cadastre-se para registrar seu recorde no ranking.</p>
+                  <button type="button" onClick={() => navigate('/login')} className="settings-button mt-4 h-12 w-full text-sm">ENTRAR / CRIAR CONTA</button>
+                </div>
+              )}
 
               {/* VOLTAR */}
 

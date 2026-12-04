@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
+import { saveScore as persistScore } from '../services/scoreService';
 
 // Sprites do jogo
 import bgDayImgSrc from '../assets/sprites/background-day.png';
@@ -103,7 +103,7 @@ export default function Game() {
 
   const navigate = useNavigate();
   const { isMuted } = useAudio();
-  const { user, profile } = useAuth();
+  const { user, profile, keepPendingScore } = useAuth();
 
   const [isFadingIn, setIsFadingIn] = useState(true);
   const [isPaused, setIsPaused] = useState(false);
@@ -229,68 +229,30 @@ export default function Game() {
 
     const score = { current: 0 };
 
-    // Localizar a posição de uma partida no ranking global.
-    // A consulta é paginada para não depender do limite padrão de linhas do Supabase.
-    const getGlobalScorePosition = async (scoreId) => {
-      const pageSize = 500;
-      let offset = 0;
-
-      while (true) {
-        const { data, error } = await supabase
-          .from('scores')
-          .select('id')
-          .order('score', { ascending: false })
-          .order('created_at', { ascending: true })
-          .order('id', { ascending: true })
-          .range(offset, offset + pageSize - 1);
-
-        if (error) {
-          console.error('Erro ao consultar a posição no ranking global:', error);
-          return null;
-        }
-
-        const positionInPage = (data || []).findIndex((item) => item.id === scoreId);
-
-        if (positionInPage !== -1) {
-          return offset + positionInPage + 1;
-        }
-
-        if (!data || data.length < pageSize) {
-          return null;
-        }
-
-        offset += pageSize;
-      }
-    };
-
-    // Salvar a pontuação e descobrir sua posição no ranking global.
-    // A mesma Promise é reutilizada caso o fim da partida seja detectado mais de uma vez.
+    // Registra o recorde no Supabase ou mantém a pontuação pendente em memória
+    // até que o visitante conclua o login/cadastro.
     const saveScore = () => {
       if (scoreSavePromise) return scoreSavePromise;
       if (scoreSaved) return Promise.resolve(null);
 
       scoreSaved = true;
 
-      scoreSavePromise = (async () => {
-        const { data: savedScore, error } = await supabase
-          .from('scores')
-          .insert({
-            user_id: user.id,
-            score: score.current
-          })
-          .select('id')
-          .single();
+      if (!user) {
+        keepPendingScore(score.current);
+        scoreSavePromise = Promise.resolve(null);
+        return scoreSavePromise;
+      }
 
-        if (error) {
+      scoreSavePromise = persistScore(score.current)
+        .then(({ position }) => {
+          setFinalRank(position);
+          return position;
+        })
+        .catch((error) => {
           console.error('Erro ao salvar pontuação no Supabase:', error);
           setFinalRank(null);
           return null;
-        }
-
-        const position = await getGlobalScorePosition(savedScore.id);
-        setFinalRank(position);
-        return position;
-      })();
+        });
 
       return scoreSavePromise;
     };
@@ -818,7 +780,7 @@ export default function Game() {
     };
   // isMuted é atualizado pelo efeito abaixo para não reiniciar o núcleo do jogo.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate, currentDifficulty, selectedTheme, user.id]);
+  }, [navigate, currentDifficulty, selectedTheme, user?.id, keepPendingScore]);
 
   // ATUALIZAÇÃO DO ÁUDIO
   // Alterar o volume não reinicia o núcleo do jogo
@@ -948,6 +910,16 @@ export default function Game() {
             />
           </button>
         </div>
+
+        {!user && showGameOverUI && (
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="absolute bottom-[12%] left-1/2 -translate-x-1/2 z-40 rounded border-2 border-[#33251f] bg-[#fff0b8] px-3 py-2 text-[10px] sm:text-xs font-black font-mono text-[#593324] shadow-[0_3px_0_#a18a83] whitespace-nowrap"
+          >
+            ENTRAR PARA SALVAR PONTUAÇÃO
+          </button>
+        )}
 
       </div>
 

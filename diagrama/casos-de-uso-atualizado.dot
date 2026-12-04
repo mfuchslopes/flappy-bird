@@ -1,0 +1,63 @@
+digraph FlappyBirdUseCases {
+  graph [
+    rankdir=LR,
+    bgcolor="white",
+    pad="0.35",
+    nodesep="0.48",
+    ranksep="0.95",
+    splines=polyline,
+    fontname="DejaVu Sans",
+    label="DIAGRAMA DE CASOS DE USO — FLAPPY BIRD (APS + DW2)",
+    labelloc=t,
+    fontsize=20
+  ];
+  node [fontname="DejaVu Sans", fontsize=12, style=filled, penwidth=1.2];
+  edge [fontname="DejaVu Sans", fontsize=10, color="#444444", penwidth=1.1, arrowsize=0.8];
+
+  visitante [shape=plaintext, label="👤\nVisitante", fontsize=13];
+  autenticado [shape=plaintext, label="👤\nJogador autenticado", fontsize=13];
+
+  ranking [shape=ellipse, fillcolor="#8ed0ec", color="#315b70", label="Visualizar\nranking"];
+  instrucoes [shape=ellipse, fillcolor="#8ed0ec", color="#315b70", label="Visualizar\ninstruções"];
+  iniciar [shape=ellipse, fillcolor="#8ed0ec", color="#315b70", label="Iniciar jogo"];
+  login [shape=ellipse, fillcolor="#f5d78b", color="#80642b", label="Fazer login"];
+  cadastro [shape=ellipse, fillcolor="#f5d78b", color="#80642b", label="Cadastrar conta"];
+  tema [shape=ellipse, fillcolor="#8ed0ec", color="#315b70", label="Mudar tema"];
+  dificuldade [shape=ellipse, fillcolor="#8ed0ec", color="#315b70", label="Mudar\ndificuldade"];
+  logout [shape=ellipse, fillcolor="#f5d78b", color="#80642b", label="Encerrar sessão"];
+  pausa [shape=ellipse, fillcolor="#b9dfa0", color="#54783c", label="Pausar partida"];
+  pontuar [shape=ellipse, fillcolor="#f3b6c8", color="#92536b", label="Pontuar"];
+  encerrar [shape=ellipse, fillcolor="#8585ef", color="#41418c", fontcolor="white", label="Encerrar partida"];
+  resultado [shape=ellipse, fillcolor="#8585ef", color="#41418c", fontcolor="white", label="Visualizar resultado\ne medalha"];
+  recorde [shape=ellipse, fillcolor="#f5d78b", color="#80642b", label="Registrar / atualizar\nrecorde"];
+
+  nota_guest [shape=note, fillcolor="#fff0b8", color="#a17a35", label="Visitante pode jogar e consultar o ranking.\nAo terminar sem sessão, a pontuação fica\npendente somente na memória até login/cadastro."];
+  nota_recorde [shape=note, fillcolor="#fff0b8", color="#a17a35", label="Um registro por jogador.\nPontuação inferior não substitui\no recorde existente."];
+
+  {rank=same; visitante; autenticado;}
+  {rank=same; ranking; instrucoes; iniciar; login; cadastro;}
+  {rank=same; tema; dificuldade; logout; pausa; pontuar;}
+  {rank=same; encerrar; resultado; recorde;}
+
+  visitante -> ranking [arrowhead=none];
+  visitante -> instrucoes [arrowhead=none];
+  visitante -> iniciar [arrowhead=none];
+  visitante -> login [arrowhead=none];
+  visitante -> cadastro [arrowhead=none];
+
+  autenticado -> tema [arrowhead=none];
+  autenticado -> dificuldade [arrowhead=none];
+  autenticado -> logout [arrowhead=none];
+  autenticado -> recorde [arrowhead=none];
+  autenticado -> visitante [arrowhead=empty, style=solid, label="generalização", constraint=false];
+
+  pausa -> iniciar [style=dashed, arrowhead=vee, label="<<extend>>"];
+  pontuar -> iniciar [style=dashed, arrowhead=vee, label="<<extend>>"];
+  iniciar -> encerrar [style=dashed, arrowhead=vee, label="<<include>>"];
+  encerrar -> resultado [style=dashed, arrowhead=vee, label="<<include>>"];
+  recorde -> encerrar [style=dashed, arrowhead=vee, label="<<extend>>\n[autenticado]"];
+
+  nota_guest -> iniciar [style=dotted, arrowhead=none, constraint=false];
+  nota_guest -> cadastro [style=dotted, arrowhead=none, constraint=false];
+  nota_recorde -> recorde [style=dotted, arrowhead=none, constraint=false];
+}

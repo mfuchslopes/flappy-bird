@@ -2,14 +2,13 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAudio } from '../context/AudioContext';
 import { useAuth } from '../context/AuthContext';
-import { supabase } from '../lib/supabase';
+import { getLeaderboard } from '../services/scoreService';
 
 // Sprites
 import bgDay from '../assets/sprites/background-day.png';
 import bgNight from '../assets/sprites/background-night.png';
 import baseImg from '../assets/sprites/base.png';
 import playBtnImg from '../assets/sprites/play-game.png';
-import newImg from '../assets/sprites/new.png';
 
 // Som
 import swooshSound from '../assets/sounds/swoosh.ogg';
@@ -31,97 +30,42 @@ export default function Ranking() {
     ? bgNight
     : bgDay;
 
-  // Buscar as pontuações de todas as contas autenticadas.
-  // A paginação permite carregar também rankings com mais de 1.000 partidas.
+  // Consulta pública ao ranking persistido no Supabase.
   useEffect(() => {
     let isMounted = true;
 
     async function loadScores() {
       setIsLoading(true);
       setLoadError('');
-
-      const pageSize = 500;
-      let offset = 0;
-      const allScores = [];
-      let hasError = false;
-
-      while (true) {
-        const { data, error } = await supabase
-          .from('scores')
-          .select('id, user_id, score, is_new, created_at')
-          .order('score', { ascending: false })
-          .order('created_at', { ascending: true })
-          .order('id', { ascending: true })
-          .range(offset, offset + pageSize - 1);
-
-        if (error) {
-          console.error('Erro ao carregar ranking:', error);
-          hasError = true;
-          break;
+      try {
+        const leaderboard = await getLeaderboard();
+        if (!isMounted) return;
+        setScores(leaderboard.map((item) => ({
+          id: item.user_id,
+          userId: item.user_id,
+          name: item.display_name || 'Jogador',
+          score: item.score
+        })));
+      } catch (error) {
+        console.error('Erro ao carregar ranking:', error);
+        if (isMounted) {
+          setLoadError('Não foi possível carregar o ranking. Verifique a conexão e as permissões do Supabase.');
+          setScores([]);
         }
-
-        allScores.push(...(data || []));
-
-        if (!data || data.length < pageSize) {
-          break;
-        }
-
-        offset += pageSize;
-      }
-
-      if (!isMounted) return;
-
-      if (hasError) {
-        setLoadError('Não foi possível carregar o ranking. Verifique a conexão e as permissões do Supabase.');
-        setScores([]);
-        setIsLoading(false);
-        return;
-      }
-
-      const formattedScores = allScores.map((item) => ({
-        id: item.id,
-        userId: item.user_id,
-        name: item.user_id === user.id
-          ? 'Você'
-          : `Jogador #${item.user_id.slice(0, 8).toUpperCase()}`,
-        score: item.score,
-        // A indicação NEW é privada: só aparece para o dono da pontuação.
-        isNew: item.user_id === user.id && item.is_new
-      }));
-
-      setScores(formattedScores);
-      setIsLoading(false);
-
-      // Remover NEW somente das partidas novas do usuário atual.
-      const unseenIds = allScores
-        .filter((item) => item.user_id === user.id && item.is_new)
-        .map((item) => item.id);
-
-      if (unseenIds.length > 0) {
-        const { error: updateError } = await supabase
-          .from('scores')
-          .update({ is_new: false })
-          .eq('user_id', user.id)
-          .in('id', unseenIds);
-
-        if (updateError) {
-          console.error('Erro ao atualizar marcação de novas pontuações:', updateError);
-        }
+      } finally {
+        if (isMounted) setIsLoading(false);
       }
     }
 
     loadScores();
+    return () => { isMounted = false; };
+  }, []);
 
-    return () => {
-      isMounted = false;
-    };
-  }, [user.id]);
-
-  // O recorde continua sendo calculado apenas com as partidas do usuário atual.
-  const personalScores = scores.filter((item) => item.userId === user.id);
-  const bestScore = personalScores.length > 0
-    ? Math.max(...personalScores.map((item) => Number(item.score) || 0))
-    : 0;
+  // Cada jogador possui somente um registro: seu recorde atual.
+  const personalScore = user
+    ? scores.find((item) => item.userId === user.id)?.score ?? 0
+    : null;
+  const bestScore = personalScore ?? 0;
 
   // Som dos botões.
   const playSound = () => {
@@ -372,13 +316,6 @@ export default function Ranking() {
                           {item.score}
                         </span>
 
-                        {item.isNew && (
-                          <img
-                            src={newImg}
-                            alt="Nova pontuação"
-                            className="w-[30px] h-auto object-contain"
-                          />
-                        )}
                       </div>
                     </div>
                   ))
@@ -393,7 +330,7 @@ export default function Ranking() {
 
               {/* RECORDE PESSOAL */}
               <div className="ranking-record">
-                SEU RECORDE: {bestScore}
+                {user ? `SEU RECORDE: ${bestScore}` : 'ENTRE PARA ACOMPANHAR SEU RECORDE'}
               </div>
             </div>
           </div>
